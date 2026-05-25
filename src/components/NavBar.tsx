@@ -22,10 +22,10 @@ const NavBar = () => {
             </div>
             <div className="flex items-center gap-2">
                 <ThemeToggle />
-                <a href="#" className="hidden rounded-md px-3 py-1.5 text-sm font-medium text-muted-foreground transition-colors hover:text-foreground sm:inline">
+                <a href="#" className="rounded-md px-3 py-1.5 text-sm font-medium text-muted-foreground transition-colors hover:text-foreground sm:inline">
                     Sign in
                 </a>
-                <a href="#" className="rounded-md bg-foreground px-3.5 py-1.5 text-sm font-medium text-background ring-1 ring-foreground/20 transition-transform hover:scale-[1.02]">
+                <a href="#" className="hidden rounded-md bg-foreground px-3.5 py-1.5 text-sm font-medium text-background ring-1 ring-foreground/20 transition-transform hover:scale-[1.02]">
                     Create Form
                 </a>
             </div>
