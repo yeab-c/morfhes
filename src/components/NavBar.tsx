@@ -1,5 +1,6 @@
 import ThemeToggle from "../components/icons/ThemeToggle";
 import Logo from "./Logo";
+import { Link } from "react-router-dom";
 
 const NavBar = () => {
   return (
@@ -9,15 +10,15 @@ const NavBar = () => {
             <div className="flex items-center gap-8">
                 <Logo />
                 <div className="hidden items-center gap-6 md:flex">
-                    <a href="#" className="text-sm text-muted-foreground transition-colors hover:text-foreground">
+                    <a href="#features" className="text-sm text-muted-foreground transition-colors hover:text-foreground">
                         Features
                     </a>
-                    <a href="#" className="text-sm text-muted-foreground transition-colors hover:text-foreground">
+                    <a href="#showcase" className="text-sm text-muted-foreground transition-colors hover:text-foreground">
                         Showcase
                     </a>
-                    <a href="#" className="text-sm text-muted-foreground transition-colors hover:text-foreground">
+                    <Link to="/dashboard" className="text-sm text-muted-foreground transition-colors hover:text-foreground">
                         Dashboard
-                    </a>
+                    </Link>
                 </div>
             </div>
             <div className="flex items-center gap-2">
