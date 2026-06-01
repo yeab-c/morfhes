@@ -1,4 +1,4 @@
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { motion, AnimatePresence } from "framer-motion";
 import { useEffect } from "react";
 import { useMorph, seedIfEmpty } from "../lib/store";
@@ -45,8 +45,7 @@ const Dashboard = () => {
 
   const handleCreate = () => {
     const id = createForm("Untitled form");
-    {/* @ts-ignore */}
-    navigate({ to: "/builder/$formId", params: { formId: id } });
+    navigate(`/builder/${id}`);
   };
 
   return (
@@ -122,7 +121,9 @@ const Dashboard = () => {
                           </DropdownMenuContent>
                         </DropdownMenu>
                       </div>
-                      <a href="#"
+                      <Link
+                        to={`/builder/${id}`}
+                        className="block"
                       >
                         <h3 className="mb-1 text-base font-medium tracking-tight">
                           {f.title}
@@ -142,7 +143,7 @@ const Dashboard = () => {
                           </div>
                           <ArrowUpRight className="size-4 text-muted-foreground opacity-0 transition group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:opacity-100" />
                         </div>
-                      </a>
+                      </Link>
                     </div>
                   </motion.div>
                 );
