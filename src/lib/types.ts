@@ -66,6 +66,15 @@ export interface FormTheme {
   background: "default" | "soft" | "grid";
   density: "comfortable" | "compact";
   cornerStyle: "soft" | "sharp";
+  // enhanced customization
+  fontFamily?: "instrument" | "inter" | "dm-sans";
+  fontSize?: "small" | "medium" | "large";
+  buttonStyle?: "filled" | "outline" | "ghost";
+  labelPosition?: "top" | "left";
+  coverImage?: string;
+  showProgressBar?: boolean;
+  successMessage?: string;
+  darkMode?: boolean;
 }
 
 export interface FormDoc {

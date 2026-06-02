@@ -1,10 +1,11 @@
 import { useNavigate, Link, useParams } from "react-router-dom";
-import { motion } from "framer-motion";
-import { useEffect, useRef, useState } from "react";
+import { motion, AnimatePresence } from "framer-motion";
+import { useEffect, useRef, useState, useCallback } from "react";
 import {
   DndContext,
   DragOverlay,
   PointerSensor,
+  TouchSensor,
   useSensor,
   useSensors,
   closestCenter,
@@ -35,6 +36,10 @@ import {
   Paintbrush,
   Settings2,
   Eye,
+  MoreHorizontal,
+  ChevronRight,
+  Image as ImageIcon,
+  Type as TypeIcon,
 } from "lucide-react";
 import { useMorph } from "../lib/store";
 import { FIELD_META, FIELD_GROUPS, createField } from "../lib/field-defs";
@@ -58,6 +63,19 @@ const DEFAULT_THEME: FormTheme = {
   cornerStyle: "soft",
 };
 
+/* ---- hook: detect mobile viewport ---- */
+function useIsMobile(breakpoint = 768) {
+  const [m, setM] = useState(() => window.innerWidth < breakpoint);
+  useEffect(() => {
+    const mq = window.matchMedia(`(max-width: ${breakpoint - 1}px)`);
+    const h = (e: MediaQueryListEvent) => setM(e.matches);
+    mq.addEventListener("change", h);
+    setM(mq.matches);
+    return () => mq.removeEventListener("change", h);
+  }, [breakpoint]);
+  return m;
+}
+
 const Builder = () => {
   const { formId } = useParams<{ formId: string }>();
   if (!formId) {
@@ -71,6 +89,7 @@ const Builder = () => {
     );
   }
   const navigate = useNavigate();
+  const isMobile = useIsMobile();
   const form = useMorph((s) => s.forms[formId]);
   const addField = useMorph((s) => s.addField);
   const updateField = useMorph((s) => s.updateField);
@@ -89,6 +108,11 @@ const Builder = () => {
   >(null);
   const [device, setDevice] = useState<Device>("desktop");
   const [rightTab, setRightTab] = useState<"preview" | "field" | "design">("preview");
+
+  // mobile-only states
+  const [sheetOpen, setSheetOpen] = useState(false);
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => {
@@ -120,11 +144,19 @@ const Builder = () => {
     return () => window.removeEventListener("keydown", handler);
   }, [formId, selectedId, undo, redo, removeField, duplicateField]);
 
-  const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 5 } }));
+  // Use both PointerSensor and TouchSensor for mobile drag-and-drop
+  const sensors = useSensors(
+    useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
+    useSensor(TouchSensor, { activationConstraint: { delay: 200, tolerance: 8 } }),
+  );
 
   const onDragStart = (e: DragStartEvent) => {
     const d = e.active.data.current as { kind?: string; fieldType?: FieldType } | undefined;
-    if (d?.kind === "palette" && d.fieldType) setActiveDrag({ kind: "palette", fieldType: d.fieldType });
+    if (d?.kind === "palette" && d.fieldType) {
+      setActiveDrag({ kind: "palette", fieldType: d.fieldType });
+      // Auto-close bottom sheet on mobile when dragging starts
+      if (isMobile) setSheetOpen(false);
+    }
     else if (d?.kind === "field") setActiveDrag({ kind: "field", fieldId: e.active.id as string });
   };
 
@@ -170,47 +202,123 @@ const Builder = () => {
     if (id) {
       const f = form.fields.find((x) => x.id === id);
       if (f && isInputField(f.type)) setRightTab("field");
+      // On mobile, auto-open the inspector drawer
+      if (isMobile) setDrawerOpen(true);
     }
+  };
+
+  // Mobile: tap-to-add from bottom sheet
+  const handleMobileAdd = (type: FieldType) => {
+    const field = createField(type);
+    addField(formId, field);
+    setSelectedId(field.id);
+    if (isInputField(field.type)) setRightTab("field");
+    setSheetOpen(false);
+    if (isMobile) setDrawerOpen(true);
   };
 
   return (
     <div className="flex h-screen flex-col bg-background">
-      <header className="flex h-14 shrink-0 items-center justify-between border-b border-border bg-background/80 px-4 backdrop-blur">
-        <div className="flex items-center gap-2 md:gap-4">
-          <Link to="/dashboard" className="flex size-8 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground">
+      {/* ---- Header ---- */}
+      <header className="flex h-14 shrink-0 items-center justify-between border-b border-border bg-background/80 px-3 md:px-4 backdrop-blur">
+        <div className="flex items-center gap-2 md:gap-4 min-w-0">
+          <Link to="/dashboard" className="flex size-8 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground">
             <ArrowLeft className="size-4" />
           </Link>
           <Logo />
-          <span className="hidden text-border md:inline">/</span>
+          <span className="text-border hidden md:inline">/</span>
           <input
             value={form.title}
             onChange={(e) => renameForm(formId, e.target.value)}
-            className="hidden w-40 bg-transparent text-sm font-medium outline-none placeholder:text-muted-foreground md:inline-block"
+            className="min-w-0 w-28 md:w-40 bg-transparent text-sm font-medium outline-none placeholder:text-muted-foreground truncate"
           />
           <SaveIndicator state={saveState} />
         </div>
         <div className="flex items-center gap-1.5">
-          <DeviceSwitcher device={device} setDevice={setDevice} />
-          <div className="mx-1 hidden h-5 w-px bg-border md:block" />
-          <IconBtn onClick={() => undo(formId)} label="Undo (⌘Z)" icon={<Undo2 className="size-4" />} />
-          <IconBtn onClick={() => redo(formId)} label="Redo (⌘⇧Z)" icon={<Redo2 className="size-4" />} />
-          <div className="mx-1 hidden h-5 w-px bg-border md:block" />
-          <button
-            onClick={() => {
-              const url = `${window.location.origin}/forms/${form.slug}`;
-              navigator.clipboard.writeText(url);
-              toast("Share link copied");
-            }}
-            className="hidden items-center gap-1.5 rounded-md px-3 py-1.5 text-sm text-muted-foreground hover:bg-muted hover:text-foreground md:inline-flex"
-          >
-            <Share2 className="size-3.5" /> Share
-          </button>
-          <Link
-            to={`/responses/${formId}`}
-            className="hidden items-center gap-1.5 rounded-md px-3 py-1.5 text-sm text-muted-foreground hover:bg-muted hover:text-foreground md:inline-flex"
-          >
-            <BarChart3 className="size-3.5" /> Responses
-          </Link>
+          {/* Desktop-only controls */}
+          <div className="hidden md:flex items-center gap-1.5">
+            <DeviceSwitcher device={device} setDevice={setDevice} />
+            <div className="mx-1 h-5 w-px bg-border" />
+            <IconBtn onClick={() => undo(formId)} label="Undo (⌘Z)" icon={<Undo2 className="size-4" />} />
+            <IconBtn onClick={() => redo(formId)} label="Redo (⌘⇧Z)" icon={<Redo2 className="size-4" />} />
+            <div className="mx-1 h-5 w-px bg-border" />
+            <button
+              onClick={() => {
+                const url = `${window.location.origin}/forms/${form.slug}`;
+                navigator.clipboard.writeText(url);
+                toast("Share link copied");
+              }}
+              className="inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-sm text-muted-foreground hover:bg-muted hover:text-foreground"
+            >
+              <Share2 className="size-3.5" /> Share
+            </button>
+            <Link
+              to={`/responses/${formId}`}
+              className="inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-sm text-muted-foreground hover:bg-muted hover:text-foreground"
+            >
+              <BarChart3 className="size-3.5" /> Responses
+            </Link>
+          </div>
+
+          {/* Mobile: undo/redo + overflow menu */}
+          <div className="flex md:hidden items-center gap-0.5">
+            <IconBtn onClick={() => undo(formId)} label="Undo" icon={<Undo2 className="size-4" />} />
+            <IconBtn onClick={() => redo(formId)} label="Redo" icon={<Redo2 className="size-4" />} />
+            <div className="relative">
+              <button
+                onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
+                className="flex size-8 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
+              >
+                <MoreHorizontal className="size-4" />
+              </button>
+              <AnimatePresence>
+                {mobileMenuOpen && (
+                  <>
+                    <div className="fixed inset-0 z-40" onClick={() => setMobileMenuOpen(false)} />
+                    <motion.div
+                      initial={{ opacity: 0, scale: 0.95, y: -4 }}
+                      animate={{ opacity: 1, scale: 1, y: 0 }}
+                      exit={{ opacity: 0, scale: 0.95, y: -4 }}
+                      transition={{ duration: 0.15 }}
+                      className="absolute right-0 top-full z-50 mt-1 w-48 rounded-lg bg-surface-raised py-1 shadow-xl ring-1 ring-border"
+                    >
+                      <button
+                        onClick={() => {
+                          const url = `${window.location.origin}/forms/${form.slug}`;
+                          navigator.clipboard.writeText(url);
+                          toast("Share link copied");
+                          setMobileMenuOpen(false);
+                        }}
+                        className="flex w-full items-center gap-2.5 px-3 py-2.5 text-sm text-foreground hover:bg-muted"
+                      >
+                        <Share2 className="size-4 text-muted-foreground" /> Share link
+                      </button>
+                      <Link
+                        to={`/responses/${formId}`}
+                        className="flex w-full items-center gap-2.5 px-3 py-2.5 text-sm text-foreground hover:bg-muted"
+                        onClick={() => setMobileMenuOpen(false)}
+                      >
+                        <BarChart3 className="size-4 text-muted-foreground" /> Responses
+                      </Link>
+                      <button
+                        onClick={() => { setDrawerOpen(true); setRightTab("design"); setMobileMenuOpen(false); }}
+                        className="flex w-full items-center gap-2.5 px-3 py-2.5 text-sm text-foreground hover:bg-muted"
+                      >
+                        <Paintbrush className="size-4 text-muted-foreground" /> Customize
+                      </button>
+                      <button
+                        onClick={() => { setDrawerOpen(true); setRightTab("preview"); setMobileMenuOpen(false); }}
+                        className="flex w-full items-center gap-2.5 px-3 py-2.5 text-sm text-foreground hover:bg-muted"
+                      >
+                        <Eye className="size-4 text-muted-foreground" /> Preview
+                      </button>
+                    </motion.div>
+                  </>
+                )}
+              </AnimatePresence>
+            </div>
+          </div>
+
           <button
             onClick={() => navigate(`/forms/${form.slug}`)}
             className="rounded-md bg-foreground px-3 py-1.5 text-sm font-medium text-background"
@@ -222,14 +330,20 @@ const Builder = () => {
 
       <DndContext sensors={sensors} collisionDetection={closestCenter} onDragStart={onDragStart} onDragEnd={onDragEnd}>
         <div className="flex min-h-0 flex-1">
+          {/* Desktop sidebar palette */}
           <ComponentPalette />
+
+          {/* Canvas */}
           <Canvas
             form={form}
             selectedId={selectedId}
             setSelectedId={onSelectField}
             onDelete={(id) => { removeField(formId, id); setSelectedId(null); }}
             onDuplicate={(id) => duplicateField(formId, id)}
+            isMobile={isMobile}
           />
+
+          {/* Desktop inspector panel */}
           <Inspector
             tab={rightTab}
             setTab={setRightTab}
@@ -246,6 +360,146 @@ const Builder = () => {
             }}
           />
         </div>
+
+        {/* ---- Mobile: FAB (Add field) ---- */}
+        {isMobile && (
+          <button
+            className="builder-fab"
+            onClick={() => setSheetOpen(true)}
+            aria-label="Add field"
+          >
+            <Plus className="size-6" />
+          </button>
+        )}
+
+        {/* ---- Mobile: Bottom Sheet (Component Palette) ---- */}
+        <AnimatePresence>
+          {isMobile && sheetOpen && (
+            <>
+              <motion.div
+                className="builder-overlay"
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: 0.2 }}
+                onClick={() => setSheetOpen(false)}
+              />
+              <motion.div
+                className="bottom-sheet"
+                initial={{ y: "100%" }}
+                animate={{ y: 0 }}
+                exit={{ y: "100%" }}
+                transition={{ type: "spring", stiffness: 380, damping: 36 }}
+              >
+                <div className="bottom-sheet-handle" />
+                <div className="flex items-center justify-between px-4 pb-2 pt-1">
+                  <span className="text-sm font-medium text-foreground">Add Field</span>
+                  <button onClick={() => setSheetOpen(false)} className="flex size-8 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground">
+                    <X className="size-4" />
+                  </button>
+                </div>
+                <div className="scrollbar-thin flex-1 overflow-y-auto px-3 pb-6">
+                  <div className="space-y-4">
+                    {FIELD_GROUPS.map((g) => (
+                      <div key={g.name}>
+                        <div className="mb-2 px-1.5 text-[10px] font-medium uppercase tracking-widest text-muted-foreground/70">
+                          {g.name}
+                        </div>
+                        <div className="grid grid-cols-2 gap-2">
+                          {g.types.map((t) => {
+                            const meta = FIELD_META[t];
+                            const Icon = meta.icon;
+                            return (
+                              <button
+                                key={t}
+                                onClick={() => handleMobileAdd(t)}
+                                className="flex items-center gap-2.5 rounded-lg bg-surface-sunken/60 px-3 py-3 text-left ring-1 ring-border transition-all active:scale-[0.97] hover:ring-foreground/20"
+                              >
+                                <Icon className="size-4 shrink-0 text-muted-foreground" />
+                                <div className="min-w-0">
+                                  <div className="truncate text-sm text-foreground/90">{meta.label}</div>
+                                  <div className="truncate text-[10px] text-muted-foreground">{meta.description}</div>
+                                </div>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </motion.div>
+            </>
+          )}
+        </AnimatePresence>
+
+        {/* ---- Mobile: Inspector Drawer ---- */}
+        <AnimatePresence>
+          {isMobile && drawerOpen && (
+            <>
+              <motion.div
+                className="builder-overlay"
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: 0.2 }}
+                onClick={() => setDrawerOpen(false)}
+              />
+              <motion.div
+                className="inspector-drawer"
+                initial={{ x: "100%" }}
+                animate={{ x: 0 }}
+                exit={{ x: "100%" }}
+                transition={{ type: "spring", stiffness: 380, damping: 36 }}
+              >
+                <div className="flex shrink-0 items-center justify-between border-b border-border p-3">
+                  <div className="inline-flex rounded-md bg-background p-0.5 ring-1 ring-border">
+                    {([
+                      { id: "preview" as const, label: "Preview", icon: <Eye className="size-3.5" /> },
+                      { id: "field" as const, label: "Field", icon: <Settings2 className="size-3.5" /> },
+                      { id: "design" as const, label: "Design", icon: <Paintbrush className="size-3.5" /> },
+                    ]).map((t) => (
+                      <button
+                        key={t.id}
+                        onClick={() => setRightTab(t.id)}
+                        className={`inline-flex items-center gap-1.5 rounded px-2.5 py-1.5 text-xs font-medium ${
+                          rightTab === t.id ? "bg-surface-raised text-foreground" : "text-muted-foreground hover:text-foreground"
+                        }`}
+                      >
+                        {t.icon}
+                        {t.label}
+                      </button>
+                    ))}
+                  </div>
+                  <button onClick={() => setDrawerOpen(false)} className="flex size-8 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground">
+                    <X className="size-4" />
+                  </button>
+                </div>
+                <div className="scrollbar-thin flex-1 overflow-y-auto p-4">
+                  {rightTab === "preview" ? (
+                    <DevicePreview device="mobile" form={form} theme={theme} />
+                  ) : rightTab === "design" ? (
+                    <DesignPanel form={form} theme={theme} onThemeChange={(patch) => {
+                      const next = { ...theme, ...patch };
+                      useMorph.setState((s) => ({
+                        forms: { ...s.forms, [formId]: { ...form, theme: next, updatedAt: Date.now() } },
+                      }));
+                    }} />
+                  ) : selected ? (
+                    <FieldSettings field={selected} onChange={(patch) => updateField(formId, selected.id, patch)} />
+                  ) : (
+                    <div className="flex h-full flex-col items-center justify-center text-center py-16">
+                      <p className="mb-1 text-sm text-foreground">No field selected</p>
+                      <p className="max-w-[220px] text-xs text-muted-foreground">
+                        Tap a field on the canvas to edit its label, validation, and options.
+                      </p>
+                    </div>
+                  )}
+                </div>
+              </motion.div>
+            </>
+          )}
+        </AnimatePresence>
 
         <DragOverlay dropAnimation={{ duration: 180 }}>
           {activeDrag?.kind === "palette" && (
@@ -278,9 +532,9 @@ function IconBtn({ onClick, label, icon }: { onClick: () => void; label: string;
 
 function SaveIndicator({ state }: { state: "idle" | "saving" | "saved" }) {
   return (
-    <span className="ml-1 hidden items-center gap-1.5 text-xs text-muted-foreground md:inline-flex">
+    <span className="ml-1 inline-flex items-center gap-1.5 text-xs text-muted-foreground">
       <span className={`size-1.5 rounded-full ${state === "saving" ? "animate-pulse bg-yellow-500" : "bg-green-500"}`} />
-      {state === "saving" ? "Saving…" : "Saved"}
+      <span className="hidden md:inline">{state === "saving" ? "Saving…" : "Saved"}</span>
     </span>
   );
 }
@@ -308,7 +562,7 @@ function DeviceSwitcher({ device, setDevice }: { device: Device; setDevice: (d: 
   );
 }
 
-/* ---------- Component palette ---------- */
+/* ---------- Component palette (desktop sidebar) ---------- */
 function ComponentPalette() {
   return (
     <aside className="scrollbar-thin hidden w-64 shrink-0 flex-col overflow-y-auto border-r border-border bg-surface-sunken/30 md:flex">
@@ -362,33 +616,42 @@ function Canvas({
   setSelectedId,
   onDelete,
   onDuplicate,
+  isMobile,
 }: {
   form: ReturnType<typeof useMorph.getState>["forms"][string];
   selectedId: string | null;
   setSelectedId: (id: string | null) => void;
   onDelete: (id: string) => void;
   onDuplicate: (id: string) => void;
+  isMobile: boolean;
 }) {
   const { setNodeRef, isOver } = useDroppable({ id: "canvas-drop" });
   return (
-    <main className="scrollbar-thin flex-1 overflow-y-auto bg-background">
-      <div className="mx-auto max-w-2xl px-6 py-10 md:px-10 md:py-12">
-        <div className="mb-8">
-          <h2 className="mb-1 text-2xl font-medium tracking-tight">{form.title}</h2>
-          <p className="text-sm text-muted-foreground">
-            {form.fields.length} {form.fields.length === 1 ? "block" : "blocks"} · click to edit, drag to reorder
+    <main className="scrollbar-thin flex-1 overflow-y-auto bg-background pb-20 md:pb-0">
+      <div className="mx-auto max-w-2xl px-4 py-6 md:px-10 md:py-12">
+        <div className="mb-6 md:mb-8">
+          <h2 className="mb-1 text-xl md:text-2xl font-medium tracking-tight">{form.title}</h2>
+          <p className="text-xs md:text-sm text-muted-foreground">
+            {form.fields.length} {form.fields.length === 1 ? "block" : "blocks"} · {isMobile ? "tap to edit, hold to reorder" : "click to edit, drag to reorder"}
           </p>
         </div>
         <div
           ref={setNodeRef}
-          className={`min-h-[400px] rounded-xl transition-colors ${
+          className={`min-h-[300px] md:min-h-[400px] rounded-xl transition-colors ${
             isOver && form.fields.length === 0 ? "bg-foreground/5 ring-2 ring-dashed ring-foreground/20" : ""
           }`}
         >
           {form.fields.length === 0 ? (
-            <div className="flex h-[400px] flex-col items-center justify-center rounded-xl border border-dashed border-border text-center">
-              <p className="mb-2 text-sm text-muted-foreground">Drag a component here to begin.</p>
-              <p className="text-xs text-muted-foreground/70">Or click any item in the left panel.</p>
+            <div className="flex h-[300px] md:h-[400px] flex-col items-center justify-center rounded-xl border border-dashed border-border text-center px-6">
+              <div className="mb-3 inline-flex size-12 items-center justify-center rounded-xl bg-surface-sunken ring-1 ring-border">
+                <Plus className="size-5 text-muted-foreground" />
+              </div>
+              <p className="mb-1.5 text-sm text-muted-foreground">
+                {isMobile ? "Tap the + button below to add fields." : "Drag a component here to begin."}
+              </p>
+              <p className="text-xs text-muted-foreground/70">
+                {isMobile ? "Or use the menu to customize your form." : "Or click any item in the left panel."}
+              </p>
             </div>
           ) : (
             <SortableContext items={form.fields.map((f) => f.id)} strategy={verticalListSortingStrategy}>
@@ -424,13 +687,13 @@ function SortableField({
       ref={setNodeRef}
       style={style}
       onClick={onSelect}
-      className={`group relative cursor-pointer rounded-xl p-5 transition-all ${
+      className={`group relative cursor-pointer rounded-xl p-4 md:p-5 transition-all ${
         isLayout ? "bg-transparent" : "bg-surface-sunken/40"
       } ${selected ? "ring-2 ring-foreground/30" : "ring-1 ring-border hover:ring-foreground/15"}`}
     >
       <div className="absolute left-1 top-1/2 -translate-y-1/2 opacity-0 transition-opacity group-hover:opacity-100">
-        <button {...attributes} {...listeners} onClick={(e) => e.stopPropagation()} className="flex size-6 cursor-grab items-center justify-center text-muted-foreground">
-          <GripVertical className="size-3.5" />
+        <button {...attributes} {...listeners} onClick={(e) => e.stopPropagation()} className="flex size-8 md:size-6 cursor-grab items-center justify-center text-muted-foreground active:cursor-grabbing">
+          <GripVertical className="size-4 md:size-3.5" />
         </button>
       </div>
       <div className="pl-5">
@@ -442,11 +705,11 @@ function SortableField({
           animate={{ opacity: 1, scale: 1 }}
           className="absolute -top-3 right-3 flex items-center gap-0.5 rounded-md bg-surface-raised p-0.5 shadow-lg ring-1 ring-border"
         >
-          <button onClick={(e) => { e.stopPropagation(); onDuplicate(); }} className="flex size-7 items-center justify-center rounded text-muted-foreground hover:bg-muted hover:text-foreground" title="Duplicate (⌘D)">
-            <Copy className="size-3.5" />
+          <button onClick={(e) => { e.stopPropagation(); onDuplicate(); }} className="flex size-8 md:size-7 items-center justify-center rounded text-muted-foreground hover:bg-muted hover:text-foreground" title="Duplicate (⌘D)">
+            <Copy className="size-4 md:size-3.5" />
           </button>
-          <button onClick={(e) => { e.stopPropagation(); onDelete(); }} className="flex size-7 items-center justify-center rounded text-muted-foreground hover:bg-muted hover:text-destructive" title="Delete (⌫)">
-            <Trash2 className="size-3.5" />
+          <button onClick={(e) => { e.stopPropagation(); onDelete(); }} className="flex size-8 md:size-7 items-center justify-center rounded text-muted-foreground hover:bg-muted hover:text-destructive" title="Delete (⌫)">
+            <Trash2 className="size-4 md:size-3.5" />
           </button>
         </motion.div>
       )}
@@ -454,7 +717,7 @@ function SortableField({
   );
 }
 
-/* ---------- Inspector ---------- */
+/* ---------- Inspector (desktop panel) ---------- */
 function Inspector({
   tab, setTab, field, form, device, theme, onChange, onThemeChange,
 }: {
@@ -540,10 +803,35 @@ function FormThemePreview({ form, theme }: { form: ReturnType<typeof useMorph.ge
   const bg = theme.background === "soft" ? "bg-surface-sunken" : theme.background === "grid" ? "grid-bg bg-background" : "bg-background";
   const radius = theme.cornerStyle === "soft" ? "rounded-xl" : "rounded-sm";
   const gap = theme.density === "compact" ? "space-y-3" : "space-y-5";
+  const fontClass = theme.fontFamily === "inter" ? "font-inter" : theme.fontFamily === "dm-sans" ? "font-dm-sans" : "font-instrument";
+  const fontSizeClass = theme.fontSize === "small" ? "text-xs" : theme.fontSize === "large" ? "text-base" : "text-sm";
+
+  const btnStyle = (() => {
+    const base = `mt-2 w-full py-2.5 font-medium ${radius} ${fontSizeClass} transition-all`;
+    switch (theme.buttonStyle) {
+      case "outline":
+        return { className: `${base} bg-transparent border-2`, style: { borderColor: theme.accent, color: theme.accent } };
+      case "ghost":
+        return { className: `${base} bg-transparent`, style: { color: theme.accent } };
+      default:
+        return { className: base, style: { background: theme.accent, color: pickReadable(theme.accent) } };
+    }
+  })();
+
   return (
-    <div className={`${bg} ${radius} p-4`}>
+    <div className={`${bg} ${radius} ${fontClass} p-4`}>
+      {theme.coverImage && (
+        <div className="mb-3 overflow-hidden rounded-lg">
+          <img src={theme.coverImage} alt="Cover" className="h-24 w-full object-cover" />
+        </div>
+      )}
       <h3 className="mb-1 text-sm font-medium">{form.title}</h3>
       {form.description && <p className="mb-3 text-[11px] text-muted-foreground">{form.description}</p>}
+      {theme.showProgressBar && form.fields.length > 0 && (
+        <div className="mb-3 h-1.5 w-full overflow-hidden rounded-full bg-surface-sunken">
+          <div className="h-full rounded-full transition-all" style={{ width: "40%", background: theme.accent }} />
+        </div>
+      )}
       {form.fields.length === 0 ? (
         <p className="text-xs text-muted-foreground">Add fields to preview your form.</p>
       ) : (
@@ -552,8 +840,8 @@ function FormThemePreview({ form, theme }: { form: ReturnType<typeof useMorph.ge
             <FieldRender key={f.id} field={f} value="" onChange={() => {}} />
           ))}
           <button
-            style={{ background: theme.accent, color: pickReadable(theme.accent) }}
-            className={`mt-2 w-full py-2.5 text-sm font-medium ${radius}`}
+            className={btnStyle.className}
+            style={btnStyle.style}
           >
             Submit
           </button>
@@ -573,7 +861,7 @@ function pickReadable(hex: string): string {
   return lum > 0.6 ? "#0a0a0a" : "#fafafa";
 }
 
-/* ---------- Design panel ---------- */
+/* ---------- Design panel (enhanced) ---------- */
 function DesignPanel({
   form, theme, onThemeChange,
 }: { form: ReturnType<typeof useMorph.getState>["forms"][string]; theme: FormTheme; onThemeChange: (patch: Partial<FormTheme>) => void }) {
@@ -626,6 +914,41 @@ function DesignPanel({
         </div>
       </Section>
 
+      <Section title="Typography">
+        <div className="space-y-3">
+          <div className="space-y-2">
+            <Label className="text-xs font-medium text-muted-foreground">Font family</Label>
+            <div className="grid grid-cols-3 gap-1.5">
+              {([
+                { v: "instrument" as const, l: "Instrument", cls: "font-instrument" },
+                { v: "inter" as const, l: "Inter", cls: "font-inter" },
+                { v: "dm-sans" as const, l: "DM Sans", cls: "font-dm-sans" },
+              ]).map((f) => (
+                <button
+                  key={f.v}
+                  onClick={() => onThemeChange({ fontFamily: f.v })}
+                  className={`rounded-md px-2 py-2 text-xs font-medium ring-1 transition-all ${f.cls} ${
+                    (theme.fontFamily ?? "instrument") === f.v
+                      ? "bg-surface-raised text-foreground ring-foreground/30"
+                      : "bg-transparent text-muted-foreground ring-border hover:text-foreground"
+                  }`}
+                >
+                  {f.l}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div className="space-y-2">
+            <Label className="text-xs font-medium text-muted-foreground">Font size</Label>
+            <SegBtn
+              value={theme.fontSize ?? "medium"}
+              onChange={(v) => onThemeChange({ fontSize: v as FormTheme["fontSize"] })}
+              options={[{ v: "small", l: "Small" }, { v: "medium", l: "Medium" }, { v: "large", l: "Large" }]}
+            />
+          </div>
+        </div>
+      </Section>
+
       <Section title="Background">
         <SegBtn
           value={theme.background}
@@ -653,6 +976,65 @@ function DesignPanel({
           options={[{ v: "comfortable", l: "Comfortable" }, { v: "compact", l: "Compact" }]}
         />
       </Section>
+
+      <Section title="Button style">
+        <SegBtn
+          value={theme.buttonStyle ?? "filled"}
+          onChange={(v) => onThemeChange({ buttonStyle: v as FormTheme["buttonStyle"] })}
+          options={[{ v: "filled", l: "Filled" }, { v: "outline", l: "Outline" }, { v: "ghost", l: "Ghost" }]}
+        />
+      </Section>
+
+      <Section title="Label position">
+        <SegBtn
+          value={theme.labelPosition ?? "top"}
+          onChange={(v) => onThemeChange({ labelPosition: v as FormTheme["labelPosition"] })}
+          options={[{ v: "top", l: "Stacked" }, { v: "left", l: "Inline" }]}
+        />
+      </Section>
+
+      <Section title="Cover image">
+        <div className="space-y-2">
+          <Input
+            placeholder="Paste image URL..."
+            value={theme.coverImage ?? ""}
+            onChange={(e) => onThemeChange({ coverImage: e.target.value || undefined })}
+          />
+          {theme.coverImage && (
+            <div className="relative overflow-hidden rounded-lg">
+              <img src={theme.coverImage} alt="Cover preview" className="h-20 w-full object-cover" />
+              <button
+                onClick={() => onThemeChange({ coverImage: undefined })}
+                className="absolute right-1.5 top-1.5 flex size-6 items-center justify-center rounded-md bg-background/80 text-foreground backdrop-blur hover:bg-background"
+              >
+                <X className="size-3.5" />
+              </button>
+            </div>
+          )}
+        </div>
+      </Section>
+
+      <Section title="Options">
+        <div className="space-y-3">
+          <div className="flex items-center justify-between">
+            <Label className="text-sm">Progress bar</Label>
+            <Switch checked={!!theme.showProgressBar} onCheckedChange={(v) => onThemeChange({ showProgressBar: v })} />
+          </div>
+          <div className="flex items-center justify-between">
+            <Label className="text-sm">Dark mode</Label>
+            <Switch checked={!!theme.darkMode} onCheckedChange={(v) => onThemeChange({ darkMode: v })} />
+          </div>
+        </div>
+      </Section>
+
+      <Section title="Success message">
+        <Textarea
+          rows={2}
+          placeholder="Thank you for your response!"
+          value={theme.successMessage ?? ""}
+          onChange={(e) => onThemeChange({ successMessage: e.target.value || undefined })}
+        />
+      </Section>
     </div>
   );
 }
@@ -670,7 +1052,7 @@ function SegBtn<T extends string>({
   value, onChange, options,
 }: { value: T; onChange: (v: T) => void; options: { v: T; l: string }[] }) {
   return (
-    <div className="inline-flex rounded-md bg-background p-0.5 ring-1 ring-border">
+    <div className="inline-flex flex-wrap rounded-md bg-background p-0.5 ring-1 ring-border">
       {options.map((o) => (
         <button
           key={o.v}
