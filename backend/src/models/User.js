@@ -25,7 +25,7 @@ const userSchema = new mongoose.Schema({
   timestamps: true
 });
 
-// Index for faster queries
+// Index for faster email lookups
 userSchema.index({ email: 1 });
 
 // Hash password before saving

@@ -42,14 +42,12 @@ const formSchema = new mongoose.Schema({
   userId: {
     type: mongoose.Schema.Types.ObjectId,
     ref: 'User',
-    required: true,
-    index: true
+    required: true
   },
   slug: {
     type: String,
     required: true,
-    unique: true,
-    index: true
+    unique: true
   },
   title: {
     type: String,
@@ -66,7 +64,7 @@ const formSchema = new mongoose.Schema({
   timestamps: true
 });
 
-// Compound index for user forms
+// Compound indexes for better query performance
 formSchema.index({ userId: 1, createdAt: -1 });
 formSchema.index({ slug: 1 });
 
