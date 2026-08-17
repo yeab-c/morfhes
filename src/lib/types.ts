@@ -78,6 +78,7 @@ export interface FormTheme {
 }
 
 export interface FormDoc {
+  _id?: string; // MongoDB ID
   id: string;
   slug: string;
   title: string;
@@ -89,6 +90,7 @@ export interface FormDoc {
 }
 
 export interface FormResponse {
+  _id?: string; // MongoDB ID
   id: string;
   formId: string;
   values: Record<string, unknown>;
